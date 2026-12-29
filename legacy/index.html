@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clico</title>
+<style>
+  :root{
+    color-scheme:light dark;
+    --bg:#f3efe5; --card:#fffdf7; --ink:#1d1c19; --muted:#6d675d; --line:#ddd6c7;
+    --accent:#b84d17; --on-accent:#fff; --track:#e8e1d2;
+    --serif:"Iowan Old Style",Palatino,"Palatino Linotype",Georgia,serif;
+    --sans:-apple-system,system-ui,"Segoe UI",sans-serif;
+  }
+  @media (prefers-color-scheme:dark){:root{
+    --bg:#14130f; --card:#1f1d18; --ink:#ebe7dc; --muted:#a39c90; --line:#35312a;
+    --accent:#f08a57; --on-accent:#1d1c19; --track:#35312a;
+  }}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--sans);-webkit-text-size-adjust:100%}
+  main{max-width:560px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom))}
+  h1,h2,h3{font-family:var(--serif);font-weight:500;margin:0;line-height:1.2}
+  h1{font-size:28px} h2{font-size:22px} h3{font-size:19px;overflow-wrap:anywhere}
+  p{margin:0}
+  .muted{color:var(--muted);font-size:14px}
+  section{margin-top:32px}
+  .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+  .num{font-variant-numeric:tabular-nums}
+  button,.button{font:600 16px var(--sans);min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);
+    background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+  button:disabled{opacity:.55;cursor:default}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+  #sync{width:100%;min-height:52px;margin-top:18px}
+  #status{margin-top:10px;min-height:21px}
+  .error{color:var(--accent)}
+  #totals{display:flex;gap:28px;margin-top:20px}
+  #totals b{display:block;font:500 26px/1.2 var(--serif)}
+  .book{display:block;width:100%;text-align:left;padding:14px 16px;margin-top:10px;font-weight:400;border-radius:12px}
+  .bar{height:6px;border-radius:3px;background:var(--track);margin:10px 0 8px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--accent)}
+  .day{margin-top:18px;padding-bottom:6px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
+  .session{padding:10px 0;border-bottom:1px solid var(--line)}
+  .session span:first-child{overflow-wrap:anywhere}
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+  #unsupported{margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+  dialog{width:min(92vw,440px);border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);padding:20px}
+  dialog::backdrop{background:rgb(0 0 0/.5)}
+  label{display:block;margin-top:14px;font-size:14px;font-weight:600}
+  input[type=text],input[type=number]{display:block;width:100%;font:16px var(--sans);min-height:46px;margin-top:6px;padding:0 12px;
+    border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  #delete{color:var(--accent);margin-right:auto}
+</style>
+</head>
+<body>
+<main>
+  <h1>Clico</h1>
+  <div id="totals">
+    <p><b id="today" class="num"></b><span class="muted">today</span></p>
+    <p><b id="week" class="num"></b><span class="muted">last 7 days</span></p>
+  </div>
+
+  <div id="unsupported" hidden>
+    <p>This browser can't use Bluetooth. On iPhone, open this page in the free
+      <a href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055" style="color:var(--accent)">Bluefy</a> browser.
+      On a computer or Android, use Chrome.</p>
+  </div>
+  <button id="sync" class="primary">Sync with tracker</button>
+  <p id="status" class="muted" role="status"></p>
+
+  <section>
+    <div class="row"><h2>Books</h2><button id="add">Add book</button></div>
+    <div id="books"></div>
+  </section>
+
+  <section>
+    <h2>Reading history</h2>
+    <div id="history"></div>
+    <button id="more" hidden style="margin-top:14px">Show older</button>
+  </section>
+
+  <section>
+    <h2>Backup</h2>
+    <p class="muted" style="margin-top:6px">Your history is stored only in this browser. Save a copy now and then.</p>
+    <div class="actions">
+      <button id="save">Save file</button>
+      <button id="copy">Copy text</button>
+      <button id="restore">Restore from file</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <p id="backupStatus" class="muted" role="status" style="margin-top:10px"></p>
+  </section>
+</main>
+
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form id="form">
+    <h2 id="editorTitle"></h2>
+    <label>Title<input id="title" type="text" maxlength="63" required autocomplete="off"></label>
+    <div class="two">
+      <label>Current page<input id="page" type="number" inputmode="numeric" min="0" max="9999" required></label>
+      <label>Pages in book<input id="pages" type="number" inputmode="numeric" min="0" max="9999" placeholder="Unknown"></label>
+    </div>
+    <p id="formError" class="error" role="alert" style="margin-top:10px"></p>
+    <div class="actions">
+      <button type="button" id="delete">Delete</button>
+      <button type="button" id="cancel">Cancel</button>
+      <button class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------- saved data
+// books:    as they were on the tracker at the last sync
+// edits:    changes made here since then, by book id ("n..." = a new book)
+// sessions: the full history, by "tracker id:session id"
+const KEY = 'reader-tracker';
+const empty = () => ({ version: 1, tracker: null, books: [], edits: {}, sessions: {} });
+let data = empty();
+try { data = { ...empty(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
+const save = () => localStorage.setItem(KEY, JSON.stringify(data));    // throws if storage is full
+
+const shownBooks = () => [
+  ...data.books.map(b => ({ ...b, ...data.edits[b.id], pending: !!data.edits[b.id] })),
+  ...Object.entries(data.edits).filter(([id]) => id[0] === 'n')
+    .map(([id, e]) => ({ id, minutes: 0, ...e, pending: true })),
+];
+
+// ---------------------------------------------------------------- Bluetooth
+// The other side of this is src/sync/protocol.h in the tracker's code.
+const SERVICE = '7d1f0001-5a0e-4b7c-9c3a-2f6e8b1d4a90';
+const COMMAND = '7d1f0002-5a0e-4b7c-9c3a-2f6e8b1d4a90';
+const REPLY   = '7d1f0003-5a0e-4b7c-9c3a-2f6e8b1d4a90';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+class TrackerError extends Error {}
+const REASONS = {
+  full: 'The tracker is full. Delete a book first.',
+  busy: "You're in the middle of reading that book. Finish the session on the tracker, then sync again.",
+};
+
+const within = (ms, promise) => Promise.race([promise,
+  wait(ms).then(() => { throw new Error("The tracker didn't answer."); })]);
+
+// A first connection often drops right away; the next one works.
+async function connect(device) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const server = await within(20000, device.gatt.connect());
+      return await within(20000, server.getPrimaryService(SERVICE));
+    } catch (e) {
+      try { device.gatt.disconnect(); } catch {}
+      if (attempt === 3) throw e;
+      await wait(1000);
+    }
+  }
+}
+
+async function openLink(device) {
+  const service = await connect(device);
+  const command = await service.getCharacteristic(COMMAND);
+  const reply = await service.getCharacteristic(REPLY);
+
+  // The first read makes the phone ask for the code. Some browsers report an
+  // error while that's going on, so keep trying for a while.
+  for (const until = Date.now() + 60000; ;) {
+    try { await reply.readValue(); break; }
+    catch (e) {
+      if (!device.gatt.connected || Date.now() > until) throw e;
+      say('Type the code shown on the tracker…');
+      await wait(1500);
+    }
+  }
+
+  return async text => {
+    const bytes = new TextEncoder().encode(text);
+    await (command.writeValueWithResponse ? command.writeValueWithResponse(bytes) : command.writeValue(bytes));
+    const answer = new TextDecoder().decode(await reply.readValue());
+    if (answer.startsWith('ERR')) throw new TrackerError(answer.split('\t')[1]);
+    return answer;
+  };
+}
+
+const lines = text => text.split('\n').filter(Boolean).map(l => l.split('\t'));
+
+async function readBooks(send) {
+  const books = [];
+  for (;;) {
+    const part = lines(await send('B' + books.length));
+    if (!part.length) return books;
+    for (const [id, page, pages, minutes, ...title] of part)
+      books.push({ id: +id, page: +page, pages: +pages, minutes: +minutes, title: title.join(' ') });
+  }
+}
+
+async function readSessions(send, tracker) {
+  const list = [];
+  for (let last = 0; ;) {
+    const part = lines(await send('S' + last)).map(l => l.map(Number));
+    if (!part.length) return list;
+    for (const [id, bookId, start, minutes, from, to, estimated] of part)
+      list.push({ tracker, id, bookId, start, minutes, from, to, estimated: !!estimated });
+    last = list.at(-1).id;
+  }
+}
+
+// Send the changes made here. Returns messages about the ones that didn't work.
+async function sendEdits(send, knownIds) {
+  const problems = [];
+  for (const [id, edit] of Object.entries(data.edits)) {
+    try {
+      if (id[0] === 'n') {
+        // already added by a sync that was cut off before the answer arrived?
+        const twin = data.books.find(b => !knownIds.has(b.id) && b.title === edit.title);
+        if (!twin) await send(['E0', edit.page, edit.pages, edit.title].join('\t'));
+      } else if (data.books.some(b => b.id === +id)) {
+        const b = { ...data.books.find(b => b.id === +id), ...edit };
+        if (b.deleted) await send('D' + id);
+        else {
+          if (b.pages && b.page > b.pages) b.page = b.pages;
+          await send(['E' + id, b.page, b.pages, b.title].join('\t'));
+        }
+      }
+      delete data.edits[id];
+      save();
+    } catch (e) {
+      if (!(e instanceof TrackerError)) throw e;
+      problems.push(REASONS[e.message] ?? `The tracker refused a change to "${edit.title ?? 'a book'}".`);
+    }
+  }
+  return problems;
+}
+
+async function sync(device, onLinked) {
+  const send = await openLink(device);
+  onLinked();
+  say('Syncing…');
+  const now = new Date();
+  const [, version, trackerId] =
+    (await send(`H${Math.floor(now / 1000)}\t${-now.getTimezoneOffset()}`)).split('\t');
+  if (version !== '1') throw new Error('This page and the tracker have different versions.');
+
+  if (data.tracker?.id !== trackerId) {
+    // another tracker, or its storage was wiped: changes to the old books don't apply
+    for (const id of Object.keys(data.edits)) if (id[0] !== 'n') delete data.edits[id];
+    data.books = [];
+  }
+  const known = new Set(data.books.map(b => b.id));
+
+  const fresh = await readSessions(send, trackerId);
+  data.books = await readBooks(send);
+  data.tracker = { id: trackerId, lastSync: Date.now() };
+  for (const s of fresh) data.sessions[`${trackerId}:${s.id}`] = { ...s, synced: Math.floor(now / 1000) };
+  rememberTitles();
+  save();                                       // stored here first...
+  if (fresh.length) await send('A' + fresh.at(-1).id);   // ...then removed from the tracker
+
+  const problems = await sendEdits(send, known);
+  data.books = await readBooks(send);
+  rememberTitles();
+  save();
+  await send('X');
+  return { count: fresh.length, problems };
+}
+
+// Each session keeps its book's title, for when the book is deleted later
+function rememberTitles() {
+  const titles = new Map(data.books.map(b => [b.id, b.title]));
+  for (const s of Object.values(data.sessions))
+    if (s.tracker === data.tracker.id && titles.has(s.bookId)) s.title = titles.get(s.bookId);
+}
+
+// The tracker used last, so it only has to be picked once. After reloading the
+// page this depends on the browser: many forget it.
+let tracker = null, pickAgain = false;
+async function rememberedTracker() {
+  if (tracker || pickAgain) return tracker;
+  try { return (await navigator.bluetooth.getDevices()).find(d => ['Clico', 'Reader Tracker'].includes(d.name)) ?? null; }
+  catch { return null; }
+}
+
+$('sync').onclick = async () => {
+  let device, linked = false;
+  $('sync').disabled = $('add').disabled = true;
+  try {
+    device = await rememberedTracker();
+    if (!device) {
+      say('Pick "Clico". Not in the list? Press MENU on it to wake it up.');
+      device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+    }
+    say('Connecting…');
+    const { count, problems } = await sync(device, () => { linked = true; });
+    tracker = device;
+    pickAgain = false;
+    say([`Synced. ${count === 0 ? 'No new sessions' : count === 1 ? '1 new session' : count + ' new sessions'}.`,
+      ...new Set(problems)].join(' '), problems.length > 0);
+  } catch (e) {
+    console.error(e);
+    if (!device) say(e.name === 'NotFoundError' ? 'No tracker picked. If Clico was not in the list, press MENU on it to wake it up.'
+                                                : `Bluetooth isn't available: ${e.message}`, true);
+    else if (e.name === 'QuotaExceededError') say('This browser is out of storage. Nothing was removed from the tracker.', true);
+    else if (!linked) {
+      tracker = null;                 // let the user pick it again next time
+      pickAgain = true;
+      say(`Couldn't connect: ${e.message} If the tracker is asleep, press MENU on it, then tap Sync to pick it again. ` +
+        "If it keeps failing, forget Clico in your phone's Bluetooth settings.", true);
+    }
+    else say(`Sync stopped: ${e.message} Try again.`, true);
+  } finally {
+    try { device?.gatt.disconnect(); } catch {}
+    $('sync').disabled = $('add').disabled = false;
+    draw();
+  }
+};
+
+// ---------------------------------------------------------------- the page
+function say(text, isError = false) {
+  $('status').textContent = text;
+  $('status').className = isError ? 'error' : 'muted';
+}
+
+const el = (tag, className, ...children) => {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  e.append(...children);
+  return e;
+};
+const duration = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}`;
+const midnight = (daysAgo = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - daysAgo); return d / 1000; };
+const dayName = start => {
+  if (!start) return 'Date unknown';
+  if (start >= midnight()) return 'Today';
+  if (start >= midnight(1)) return 'Yesterday';
+  const d = new Date(start * 1000);
+  return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long',
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+};
+
+let daysShown = 14;
+
+function draw() {
+  const sessions = Object.values(data.sessions);
+  const total = since => duration(sessions.reduce((sum, s) => s.start >= since ? sum + s.minutes : sum, 0));
+  $('today').textContent = total(midnight());
+  $('week').textContent = total(midnight(6));
+
+  const books = shownBooks().filter(b => !b.deleted);
+  $('books').replaceChildren(...books.map(b => {
+    const pct = b.pages ? Math.min(100, Math.floor(b.page * 100 / b.pages)) : 0;
+    const fill = el('i'); fill.style.width = pct + '%';
+    const card = el('button', 'book', el('h3', '', b.title),
+      b.pages ? el('div', 'bar', fill) : '',
+      el('div', 'row muted num',
+        el('span', '', b.pages ? `Page ${b.page} of ${b.pages}, ${pct}%` : `Page ${b.page}. Add the page count`),
+        el('span', '', b.minutes ? duration(b.minutes) : 'Not started')));
+    if (b.pending) card.append(el('p', 'error', 'Changed here. Sync to send it to the tracker.'));
+    card.onclick = () => edit(b);
+    return card;
+  }));
+  if (!books.length) $('books').append(el('p', 'muted', data.tracker ? 'No books yet.' : 'Your books appear here after the first sync.'));
+
+  // newest first; sessions without a date go last
+  sessions.sort((a, b) => b.start - a.start || b.synced - a.synced || b.id - a.id);
+  const days = Map.groupBy ? Map.groupBy(sessions, s => dayName(s.start))
+    : sessions.reduce((m, s) => m.set(dayName(s.start), [...(m.get(dayName(s.start)) ?? []), s]), new Map());
+  $('history').replaceChildren(...[...days].slice(0, daysShown).flatMap(([name, list]) => [
+    el('div', 'day row', el('span', '', name), el('span', 'num', duration(list.reduce((n, s) => n + s.minutes, 0)))),
+    ...list.map(s => el('div', 'session',
+      el('div', 'row', el('span', '', s.title ?? 'Deleted book'), el('span', 'num', duration(s.minutes))),
+      el('div', 'muted num', `${s.start ? new Date(s.start * 1000).toLocaleTimeString(undefined, { timeStyle: 'short' }) + ', ' : ''}` +
+        `page ${s.from} to ${s.to}${s.estimated ? ' (guessed)' : ''}`))),
+  ]));
+  if (!sessions.length) $('history').append(el('p', 'muted', 'Sessions you finish on the tracker appear here.'));
+  $('more').hidden = days.size <= daysShown;
+
+  if ($('status').textContent === '' && data.tracker)
+    say('Last sync: ' + new Date(data.tracker.lastSync).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+}
+$('more').onclick = () => { daysShown += 30; draw(); };
+
+// ---------------------------------------------------------------- editing
+// The tracker's screen only has plain letters: é -> e, curly quotes -> straight
+const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+  .replace(/[–—]/g, '-').replace(/…/g, '...').replace(/ß/g, 'ss').replace(/[øØ]/g, c => c === 'ø' ? 'o' : 'O')
+  .replace(/æ/g, 'ae').replace(/Æ/g, 'AE').replace(/[^\x20-\x7e]/g, '?').trim().slice(0, 63);
+
+let editing = null;
+function edit(book) {
+  editing = book;
+  $('editorTitle').textContent = book ? 'Edit book' : 'Add book';
+  $('title').value = book?.title ?? '';
+  $('page').value = book?.page ?? 0;
+  $('pages').value = book?.pages || '';
+  $('delete').hidden = !book;
+  $('delete').textContent = 'Delete';
+  $('formError').textContent = '';
+  $('editor').showModal();
+}
+$('add').onclick = () => edit(null);
+$('cancel').onclick = () => $('editor').close();
+
+function keep(id, change) {
+  data.edits[id] = change;
+  try { save(); } catch { $('formError').textContent = 'This browser is out of storage.'; return; }
+  $('editor').close();
+  draw();
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const title = plain($('title').value), page = Math.floor(+$('page').value), pages = Math.floor(+$('pages').value);
+  if (!title) { $('formError').textContent = 'Enter a title.'; return; }
+  if (pages && page > pages) { $('formError').textContent = `The current page can't be past page ${pages}.`; return; }
+  const wanted = { title, page, pages };
+  if (!editing || editing.id[0] === 'n') return keep(editing?.id ?? 'n' + Date.now(), wanted);
+
+  // only what really changed, so a page read on the tracker meanwhile isn't undone
+  const original = data.books.find(b => b.id === editing.id);
+  const change = Object.fromEntries(Object.entries(wanted).filter(([k, v]) => v !== original[k]));
+  if (Object.keys(change).length) return keep(editing.id, change);
+  delete data.edits[editing.id];
+  save();
+  $('editor').close();
+  draw();
+};
+
+$('delete').onclick = () => {
+  if ($('delete').textContent === 'Delete') { $('delete').textContent = 'Tap again to delete'; return; }
+  if (editing.id[0] !== 'n') return keep(editing.id, { deleted: true });
+  delete data.edits[editing.id];
+  save();
+  $('editor').close();
+  draw();
+};
+
+// ---------------------------------------------------------------- backup
+const backupSay = text => { $('backupStatus').textContent = text; };
+const backupText = () => JSON.stringify(data);
+
+$('save').onclick = async () => {
+  const file = new File([backupText()], `clico-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
+  try {
+    if (/iPhone|iPad|Android/.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file] });
+      return;
+    }
+    const a = el('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    backupSay('If no file appeared, use Copy text and paste it into Notes.');
+  } catch (e) {
+    if (e.name !== 'AbortError') backupSay('That didn\'t work here. Use Copy text and paste it into Notes.');
+  }
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(backupText()); backupSay('Copied. Paste it somewhere safe, like Notes.'); }
+  catch { backupSay("This browser didn't allow copying."); }
+};
+$('restore').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  try {
+    const old = JSON.parse(await file.text());
+    if (old.version !== 1 || typeof old.sessions !== 'object' || !Array.isArray(old.books)) throw 0;
+    const before = Object.keys(data.sessions).length;
+    data.sessions = { ...old.sessions, ...data.sessions };      // adds, never replaces
+    if (!data.tracker) { data.tracker = old.tracker; data.books = old.books; }
+    save();
+    draw();
+    backupSay(`Restored ${Object.keys(data.sessions).length - before} sessions that weren't here.`);
+  } catch { backupSay("That file isn't a Clico backup."); }
+};
+
+if (!navigator.bluetooth) { $('unsupported').hidden = false; $('sync').hidden = true; }
+draw();
+</script>
+</body>
+</html>
